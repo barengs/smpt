@@ -2,29 +2,29 @@
 
 namespace App\Http\Controllers\Api\Main;
 
-use App\Models\Student;
-use App\Models\Room;
-use Illuminate\Http\Request;
+use App\Exports\StudentTemplateExport;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\StudentResource;
-use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
-use Intervention\Image\ImageManager;
-use Intervention\Image\Drivers\Gd\Driver;
-use Exception;
-use Illuminate\Database\QueryException;
-use Illuminate\Validation\ValidationException;
-use Maatwebsite\Excel\Facades\Excel;
 use App\Imports\StudentsImport;
-use App\Exports\StudentTemplateExport;
-use Illuminate\Support\Facades\Http;
+use App\Models\Room;
+use App\Models\Student;
 use App\Services\DataScopeService;
+use Exception;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+use Intervention\Image\Drivers\Gd\Driver;
+use Intervention\Image\ImageManager;
+use Maatwebsite\Excel\Facades\Excel;
 
 /**
  * @tags Student Management
@@ -52,7 +52,7 @@ class StudentController extends Controller
                 ?? env('BANK_SANTRI_INTERNAL_KEY')
                 ?? env('INTERNAL_API_KEY', 'smpt-banksantri-internal-secret-2026');
             $providedInternalKey = $request->header('X-Internal-Key');
-            $isInternal = !empty($expectedInternalKey) && $providedInternalKey === $expectedInternalKey;
+            $isInternal = ! empty($expectedInternalKey) && $providedInternalKey === $expectedInternalKey;
 
             $user = Auth::user();
             $programIds = $isInternal ? null : DataScopeService::getProgramIds($user);
@@ -61,9 +61,9 @@ class StudentController extends Controller
             if ($search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('first_name', 'like', "%{$search}%")
-                      ->orWhere('last_name', 'like', "%{$search}%")
-                      ->orWhere('nis', 'like', "%{$search}%")
-                      ->orWhere('nik', 'like', "%{$search}%");
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('nis', 'like', "%{$search}%")
+                        ->orWhere('nik', 'like', "%{$search}%");
                 });
             }
 
@@ -79,7 +79,7 @@ class StudentController extends Controller
             $currentRoomsMap = collect();
             $currentClassesMap = collect();
 
-            if (!empty($studentIds)) {
+            if (! empty($studentIds)) {
                 // Batch query current rooms (1 query untuk semua student di halaman ini)
                 $currentRoomsMap = DB::table('student_room_assignments as sra')
                     ->join('rooms as r', 'r.id', '=', 'sra.room_id')
@@ -114,10 +114,11 @@ class StudentController extends Controller
                 'message' => 'No students found',
             ], 404);
         } catch (\Throwable $e) {
-            Log::error('Student index error: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+            Log::error('Student index error: '.$e->getMessage(), ['trace' => $e->getTraceAsString()]);
+
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to fetch students: ' . $e->getMessage(),
+                'message' => 'Failed to fetch students: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -174,11 +175,11 @@ class StudentController extends Controller
                         'cg.id as class_group_id',
                         'cg.name as class_group_name',
                         'ay.id as academic_year_id',
-                        'ay.year as academic_year'
+                        'ay.year as academic_year',
                     ])
                     ->first();
             }
-            if (!$currentClass && !empty($student->nis)) {
+            if (! $currentClass && ! empty($student->nis)) {
                 $tarbiyahMap = \App\Services\TarbiyahSyncService::fetchCurrentClasses([$student->nis]);
                 $currentClass = $tarbiyahMap[$student->nis] ?? null;
             }
@@ -193,7 +194,7 @@ class StudentController extends Controller
         } catch (\Throwable $th) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to fetch student: ' . $th->getMessage(),
+                'message' => 'Failed to fetch student: '.$th->getMessage(),
             ], 500);
         }
     }
@@ -210,9 +211,9 @@ class StudentController extends Controller
             // Validate the request
             $validator = Validator::make($request->all(), [
                 'parent_id' => 'nullable|string',
-                'nis' => 'required|string|max:20|unique:students,nis,' . $id,
+                'nis' => 'required|string|max:20|unique:students,nis,'.$id,
                 'period' => 'nullable|string|max:10',
-                'nik' => 'nullable|string|max:16|unique:students,nik,' . $id,
+                'nik' => 'nullable|string|max:16|unique:students,nik,'.$id,
                 'kk' => 'nullable|string|max:16',
                 'first_name' => 'required|string|max:255',
                 'last_name' => 'nullable|string|max:255',
@@ -236,7 +237,7 @@ class StudentController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Validasi gagal',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
@@ -263,16 +264,16 @@ class StudentController extends Controller
                 }
 
                 // Upload and resize new photo using Intervention Image
-                $image = new ImageManager(new Driver());
+                $image = new ImageManager(new Driver);
                 $photo = $request->file('photo');
-                $filename = time() . '_' . $photo->getClientOriginalName();
+                $filename = time().'_'.$photo->getClientOriginalName();
 
                 $resizedImage = $image->read($photo->getRealPath());
                 // Resize image to a maximum of 800x800 while preserving aspect ratio
                 $resizedImage->cover(800, 800, 'center');
-                Storage::disk('public')->put('students/photos/' . $filename, (string) $resizedImage->encode());
+                Storage::disk('public')->put('students/photos/'.$filename, (string) $resizedImage->encode());
 
-                $photoPath = 'students/photos/' . $filename;
+                $photoPath = 'students/photos/'.$filename;
             }
 
             // Clean parent_id if present
@@ -301,17 +302,17 @@ class StudentController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Validasi gagal',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
         } catch (QueryException $e) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Database error: ' . $e->getMessage(),
+                'message' => 'Database error: '.$e->getMessage(),
             ], 500);
         } catch (Exception $e) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Failed to update student: ' . $e->getMessage(),
+                'message' => 'Failed to update student: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -336,14 +337,14 @@ class StudentController extends Controller
                 'room_id' => 'required|exists:rooms,id',
                 'academic_year_id' => 'nullable|exists:academic_years,id',
                 'start_date' => 'required|date',
-                'notes' => 'nullable|string'
+                'notes' => 'nullable|string',
             ]);
 
             if ($validator->fails()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Validasi gagal',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
@@ -385,34 +386,38 @@ class StudentController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Penempatan kamar berhasil',
-                'data' => $assignment
+                'data' => $assignment,
             ], 201);
         } catch (ModelNotFoundException $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
-                'message' => 'Siswa atau kamar tidak ditemukan'
+                'message' => 'Siswa atau kamar tidak ditemukan',
             ], 404);
         } catch (ValidationException $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Validasi gagal',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
         } catch (QueryException $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal menyimpan penempatan kamar',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         } catch (Exception $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Terjadi kesalahan',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -442,18 +447,18 @@ class StudentController extends Controller
             return response()->json([
                 'success' => true,
                 'message' => 'Riwayat kamar siswa berhasil diambil',
-                'data' => $history
+                'data' => $history,
             ], 200);
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Siswa tidak ditemukan'
+                'message' => 'Siswa tidak ditemukan',
             ], 404);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Terjadi kesalahan',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -465,8 +470,7 @@ class StudentController extends Controller
      * The system automatically converts any uploaded image (JPEG, PNG, GIF) to **WebP** format
      * and resizes it to 800x800px.
      *
-     * @param Request $request
-     * @param string $id Student ID
+     * @param  string  $id  Student ID
      *
      * @bodyParam photo file required The image file to upload. Max size: 2MB. Allowed formats: jpeg, png, jpg, gif.
      *
@@ -479,7 +483,6 @@ class StudentController extends Controller
      *     "photo": "students/photos/1700000000_profile.webp"
      *   }
      * }
-     *
      * @response 422 {
      *   "success": false,
      *   "message": "Validasi gagal",
@@ -501,7 +504,7 @@ class StudentController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Validasi gagal',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
@@ -512,7 +515,7 @@ class StudentController extends Controller
                 }
 
                 // Upload and resize new photo using Intervention Image
-                $image = new ImageManager(new Driver());
+                $image = new ImageManager(new Driver);
                 $photo = $request->file('photo');
                 $safeBaseName = preg_replace('/[^A-Za-z0-9_\-]/', '_', pathinfo($photo->getClientOriginalName(), PATHINFO_FILENAME)) ?: 'photo';
 
@@ -522,14 +525,14 @@ class StudentController extends Controller
 
                 // Encode as WebP if supported by GD, otherwise fallback gracefully to JPEG
                 if (function_exists('imagewebp')) {
-                    $filename = time() . '_' . $safeBaseName . '.webp';
+                    $filename = time().'_'.$safeBaseName.'.webp';
                     $encoded = (string) $resizedImage->toWebp(80);
                 } else {
-                    $filename = time() . '_' . $safeBaseName . '.jpg';
+                    $filename = time().'_'.$safeBaseName.'.jpg';
                     $encoded = (string) $resizedImage->toJpeg(85);
                 }
 
-                $path = 'students/photos/' . $filename;
+                $path = 'students/photos/'.$filename;
                 Storage::disk('public')->put($path, $encoded);
 
                 // Update database
@@ -538,25 +541,25 @@ class StudentController extends Controller
                 return response()->json([
                     'success' => true,
                     'message' => 'Foto berhasil diperbarui',
-                    'data' => $student
+                    'data' => $student,
                 ], 200);
             }
 
             return response()->json([
                 'success' => false,
-                'message' => 'Tidak ada file foto yang diunggah'
+                'message' => 'Tidak ada file foto yang diunggah',
             ], 400);
 
         } catch (ModelNotFoundException $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Siswa tidak ditemukan'
+                'message' => 'Siswa tidak ditemukan',
             ], 404);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal memperbarui foto',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -568,7 +571,6 @@ class StudentController extends Controller
      * The import automatically validates data, checks for duplicate NIS, handles numeric string fields,
      * and records the authenticated staff member who performed the import.
      *
-     * @param Request $request
      * @bodyParam file file required The Excel or CSV file containing student data. Max size: 10MB. Allowed formats: .xlsx, .xls, .csv. Example: student_data.xlsx
      *
      * @response 200 {
@@ -582,13 +584,11 @@ class StudentController extends Controller
      *     "total_errors": 5
      *   }
      * }
-     *
      * @response 422 {
      *   "success": false,
      *   "message": "Validasi gagal",
      *   "errors": {"file": ["The file field is required."]}
      * }
-     *
      * @response 500 {
      *   "success": false,
      *   "message": "Gagal mengimpor data",
@@ -606,12 +606,12 @@ class StudentController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Validasi gagal',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
             $file = $request->file('file');
-            $import = new StudentsImport();
+            $import = new StudentsImport;
 
             // Import the file
             Excel::import($import, $file);
@@ -631,7 +631,7 @@ class StudentController extends Controller
                     'skipped_count' => $skippedCount,
                     'failure_count' => $failureCount,
                     'total' => $successCount + $failureCount + $skippedCount,
-                ]
+                ],
             ];
 
             if (count($warnings) > 0) {
@@ -651,13 +651,13 @@ class StudentController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Validasi gagal',
-                'errors' => $e->errors()
+                'errors' => $e->errors(),
             ], 422);
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal mengimpor data',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -679,7 +679,6 @@ class StudentController extends Controller
      * from the authenticated staff member during import.
      *
      * @response 200 Binary file download (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
-     *
      * @response 500 {
      *   "success": false,
      *   "message": "Gagal mengunduh template",
@@ -690,37 +689,38 @@ class StudentController extends Controller
     {
         try {
             return Excel::download(
-                new StudentTemplateExport(),
+                new StudentTemplateExport,
                 'student_import_template.xlsx'
             );
         } catch (Exception $e) {
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal mengunduh template',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
 
     /**
      * Export students data to Excel (Readable)
-     * 
+     *
      * @response 200 Binary file download
      */
     public function export()
     {
-        return Excel::download(new \App\Exports\StudentReadableExport, 'laporan_siswa_' . date('Y-m-d_H-i-s') . '.xlsx', \Maatwebsite\Excel\Excel::XLSX);
+        return Excel::download(new \App\Exports\StudentReadableExport, 'laporan_siswa_'.date('Y-m-d_H-i-s').'.xlsx', \Maatwebsite\Excel\Excel::XLSX);
     }
 
     /**
      * Backup students data to CSV (Raw)
-     * 
+     *
      * @response 200 Binary file download
      */
     public function backup()
     {
-        return Excel::download(new \App\Exports\StudentBackupExport, 'backup_siswa_' . date('Y-m-d_H-i-s') . '.csv', \Maatwebsite\Excel\Excel::CSV);
+        return Excel::download(new \App\Exports\StudentBackupExport, 'backup_siswa_'.date('Y-m-d_H-i-s').'.csv', \Maatwebsite\Excel\Excel::CSV);
     }
+
     /**
      * Bulk move students to a room (tracks history)
      */
@@ -733,14 +733,14 @@ class StudentController extends Controller
                 'room_id' => 'required|exists:rooms,id',
                 'academic_year_id' => 'nullable|exists:academic_years,id',
                 'start_date' => 'required|date',
-                'notes' => 'nullable|string'
+                'notes' => 'nullable|string',
             ]);
 
             if ($validator->fails()) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Validasi gagal',
-                    'errors' => $validator->errors()
+                    'errors' => $validator->errors(),
                 ], 422);
             }
 
@@ -785,14 +785,15 @@ class StudentController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Mutasi massal berhasil diproses untuk ' . count($studentIds) . ' santri.',
+                'message' => 'Mutasi massal berhasil diproses untuk '.count($studentIds).' santri.',
             ], 201);
         } catch (Exception $e) {
             DB::rollBack();
+
             return response()->json([
                 'success' => false,
                 'message' => 'Terjadi kesalahan saat mutasi massal',
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -825,11 +826,11 @@ class StudentController extends Controller
         try {
             $student = Student::findOrFail($id);
             $nis = $student->nis;
-            
-            if (!$nis) {
+
+            if (! $nis) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'NIS santri tidak ditemukan.'
+                    'message' => 'NIS santri tidak ditemukan.',
                 ], 404);
             }
 
@@ -839,7 +840,7 @@ class StudentController extends Controller
             // 1. Ambil info rekening
             $accountRes = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/account/{$nis}");
 
             $accountData = null;
@@ -850,9 +851,9 @@ class StudentController extends Controller
             // 2. Ambil riwayat transaksi
             $transactionsRes = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/account/{$nis}/transactions", [
-                'per_page' => 100 // Ambil 100 transaksi terakhir
+                'per_page' => 100, // Ambil 100 transaksi terakhir
             ]);
 
             $transactionsData = [];
@@ -863,7 +864,7 @@ class StudentController extends Controller
             // 3. Ambil ringkasan tagihan & tunggakan
             $arrearsRes = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/account/{$nis}/arrears");
 
             $arrearsData = null;
@@ -875,16 +876,16 @@ class StudentController extends Controller
                 'success' => true,
                 'message' => 'Informasi keuangan berhasil diambil.',
                 'data' => [
-                    'account'      => $accountData,
+                    'account' => $accountData,
                     'transactions' => $transactionsData,
-                    'arrears'      => $arrearsData,
-                ]
+                    'arrears' => $arrearsData,
+                ],
             ], 200);
 
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengambil data keuangan dari Bank Santri: ' . $e->getMessage()
+                'message' => 'Gagal mengambil data keuangan dari Bank Santri: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -901,10 +902,10 @@ class StudentController extends Controller
 
             $res = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/payment-packages", [
                 'is_active' => true,
-                'per_page'  => $request->query('per_page', 50),
+                'per_page' => $request->query('per_page', 50),
             ]);
 
             if ($res->successful()) {
@@ -913,12 +914,12 @@ class StudentController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengambil paket pembayaran: ' . ($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri')
+                'message' => 'Gagal mengambil paket pembayaran: '.($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri'),
             ], $res->status());
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal terhubung ke Bank Santri: ' . $e->getMessage()
+                'message' => 'Gagal terhubung ke Bank Santri: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -935,10 +936,10 @@ class StudentController extends Controller
 
             $res = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/transaction-items/addons", [
                 'is_active' => true,
-                'all'       => true,
+                'all' => true,
             ]);
 
             if ($res->successful()) {
@@ -947,12 +948,12 @@ class StudentController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengambil item fasilitas: ' . ($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri')
+                'message' => 'Gagal mengambil item fasilitas: '.($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri'),
             ], $res->status());
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal terhubung ke Bank Santri: ' . $e->getMessage()
+                'message' => 'Gagal terhubung ke Bank Santri: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -966,10 +967,10 @@ class StudentController extends Controller
             $student = Student::findOrFail($id);
             $nis = $student->nis;
 
-            if (!$nis) {
+            if (! $nis) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'NIS santri tidak ditemukan.'
+                    'message' => 'NIS santri tidak ditemukan.',
                 ], 404);
             }
 
@@ -978,7 +979,7 @@ class StudentController extends Controller
 
             $res = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/account/{$nis}/top-ups", [
                 'per_page' => $request->query('per_page', 20),
             ]);
@@ -989,12 +990,12 @@ class StudentController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal mengambil riwayat top-up: ' . ($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri')
+                'message' => 'Gagal mengambil riwayat top-up: '.($res->json('message') ?? 'Terjadi kesalahan pada Bank Santri'),
             ], $res->status());
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Gagal terhubung ke Bank Santri: ' . $e->getMessage()
+                'message' => 'Gagal terhubung ke Bank Santri: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -1006,16 +1007,16 @@ class StudentController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'payment_package_id' => 'nullable|integer',
-            'addon_item_ids'     => 'nullable',
-            'amount'             => 'required|numeric|min:10000',
-            'payment_proof'      => 'required|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
-            'notes'              => 'nullable|string',
+            'addon_item_ids' => 'nullable',
+            'amount' => 'required|numeric|min:10000',
+            'payment_proof' => 'required|file|mimes:jpeg,png,jpg,webp,pdf|max:5120',
+            'notes' => 'nullable|string',
         ]);
 
         if ($validator->fails()) {
             return response()->json([
                 'success' => false,
-                'errors'  => $validator->errors(),
+                'errors' => $validator->errors(),
                 'message' => $validator->errors()->first(),
             ], 422);
         }
@@ -1024,10 +1025,10 @@ class StudentController extends Controller
             $student = Student::findOrFail($id);
             $nis = $student->nis;
 
-            if (!$nis) {
+            if (! $nis) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'NIS santri tidak ditemukan.'
+                    'message' => 'NIS santri tidak ditemukan.',
                 ], 404);
             }
 
@@ -1037,7 +1038,7 @@ class StudentController extends Controller
                 if ($student->parent_id !== $user->parent->nik) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Anda tidak memiliki hak akses untuk santri ini.'
+                        'message' => 'Anda tidak memiliki hak akses untuk santri ini.',
                     ], 403);
                 }
             }
@@ -1048,10 +1049,10 @@ class StudentController extends Controller
             $file = $request->file('payment_proof');
 
             $postData = [
-                'account_number'    => $nis,
-                'student_id'        => (string) $student->id,
-                'amount'            => (string) $request->input('amount'),
-                'notes'             => (string) ($request->input('notes') ?? ''),
+                'account_number' => $nis,
+                'student_id' => (string) $student->id,
+                'amount' => (string) $request->input('amount'),
+                'notes' => (string) ($request->input('notes') ?? ''),
                 'requested_by_type' => 'wali',
             ];
 
@@ -1066,33 +1067,33 @@ class StudentController extends Controller
 
             $response = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])
-            ->attach(
-                'payment_proof',
-                file_get_contents($file->getRealPath()),
-                $file->getClientOriginalName()
-            )
-            ->post("{$bankUrl}/api/internal/top-up/bank-transfer", $postData);
+                ->attach(
+                    'payment_proof',
+                    file_get_contents($file->getRealPath()),
+                    $file->getClientOriginalName()
+                )
+                ->post("{$bankUrl}/api/internal/top-up/bank-transfer", $postData);
 
             if ($response->successful()) {
                 return response()->json([
                     'success' => true,
                     'message' => $response->json('message') ?? 'Bukti transfer berhasil dikirim. Menunggu verifikasi pihak bank.',
-                    'data'    => $response->json('data'),
+                    'data' => $response->json('data'),
                 ], 201);
             }
 
             return response()->json([
                 'success' => false,
                 'message' => $response->json('message') ?? 'Gagal mengajukan top-up ke Bank Santri.',
-                'errors'  => $response->json('errors'),
+                'errors' => $response->json('errors'),
             ], $response->status());
 
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan sistem: ' . $e->getMessage()
+                'message' => 'Terjadi kesalahan sistem: '.$e->getMessage(),
             ], 500);
         }
     }
@@ -1107,13 +1108,13 @@ class StudentController extends Controller
 
         if (empty($student->nis)) {
             return response()->json([
-                'status'  => 'success',
+                'status' => 'success',
                 'message' => 'Santri belum memiliki NIS untuk riwayat akademik.',
-                'data'    => [
-                    'nis'           => null,
+                'data' => [
+                    'nis' => null,
                     'current_class' => null,
-                    'history'       => [],
-                    'reports'       => [],
+                    'history' => [],
+                    'reports' => [],
                 ],
             ]);
         }
@@ -1126,14 +1127,14 @@ class StudentController extends Controller
         if ($cachedData = Cache::get($freshCacheKey)) {
             return response()->json([
                 'status' => 'success',
-                'data'   => $cachedData,
+                'data' => $cachedData,
             ]);
         }
 
         try {
             $response = Http::timeout(6)->withHeaders([
                 'X-Internal-Key' => $tarbiyahKey,
-                'Accept'         => 'application/json',
+                'Accept' => 'application/json',
             ])->get("{$tarbiyahUrl}/api/internal/students/{$student->nis}/education-history");
 
             if ($response->successful()) {
@@ -1143,68 +1144,70 @@ class StudentController extends Controller
 
                 return response()->json([
                     'status' => 'success',
-                    'data'   => $data,
+                    'data' => $data,
                 ]);
             }
 
             if ($response->status() === 404) {
                 return response()->json([
-                    'status'  => 'success',
+                    'status' => 'success',
                     'message' => 'Data santri belum tercatat di sistem Tarbiyah.',
-                    'data'    => [
-                        'nis'           => $student->nis,
+                    'data' => [
+                        'nis' => $student->nis,
                         'current_class' => null,
-                        'history'       => [],
-                        'reports'       => [],
+                        'history' => [],
+                        'reports' => [],
                     ],
                 ]);
             }
 
             Log::warning("Tarbiyah Education History: respon gagal status {$response->status()}", [
-                'nis'  => $student->nis,
+                'nis' => $student->nis,
                 'body' => $response->body(),
             ]);
 
             if ($staleData = Cache::get($staleCacheKey)) {
                 $staleData['is_offline'] = true;
+
                 return response()->json([
-                    'status'  => 'warning',
+                    'status' => 'warning',
                     'message' => 'Layanan Tarbiyah bermasalah. Menampilkan data cache terakhir.',
-                    'data'    => $staleData,
+                    'data' => $staleData,
                 ], 200);
             }
 
             return response()->json([
-                'status'  => 'error',
+                'status' => 'error',
                 'message' => 'Gagal mengambil riwayat pendidikan dari Tarbiyah.',
-                'data'    => null,
+                'data' => null,
             ], 502);
 
         } catch (\Exception $e) {
-            Log::error("Tarbiyah Education History: error koneksi ke Tarbiyah", [
-                'nis'   => $student->nis,
+            Log::error('Tarbiyah Education History: error koneksi ke Tarbiyah', [
+                'nis' => $student->nis,
                 'error' => $e->getMessage(),
             ]);
 
             if ($staleData = Cache::get($staleCacheKey)) {
                 $staleData['is_offline'] = true;
+
                 return response()->json([
-                    'status'  => 'warning',
+                    'status' => 'warning',
                     'message' => 'Layanan Tarbiyah (akademik) sedang tidak dapat dihubungi. Menampilkan data cache terakhir.',
-                    'data'    => $staleData,
+                    'data' => $staleData,
                 ], 200);
             }
 
             // Fail-safe: jika Tarbiyah down dan belum ada cache, kembalikan respon ramah tanpa mematikan UI
             return response()->json([
-                'status'  => 'warning',
+                'status' => 'warning',
                 'message' => 'Layanan Tarbiyah (akademik) sedang tidak dapat dihubungi.',
-                'data'    => [
-                    'nis'           => $student->nis,
+                'data' => [
+                    'nis' => $student->nis,
                     'current_class' => null,
-                    'history'       => [],
-                    'reports'       => [],
-                    'is_offline'    => true,
+                    'history' => [],
+                    'reports' => [],
+                    'is_offline' => true,
                 ],
             ], 200);
         }
