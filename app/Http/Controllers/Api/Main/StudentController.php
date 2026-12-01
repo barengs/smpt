@@ -178,6 +178,10 @@ class StudentController extends Controller
                     ])
                     ->first();
             }
+            if (!$currentClass && !empty($student->nis)) {
+                $tarbiyahMap = \App\Services\TarbiyahSyncService::fetchCurrentClasses([$student->nis]);
+                $currentClass = $tarbiyahMap[$student->nis] ?? null;
+            }
             $student->current_class = $currentClass;
 
             return new StudentResource('data ditemukan', $student, 200);
