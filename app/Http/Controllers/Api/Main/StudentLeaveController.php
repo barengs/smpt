@@ -41,7 +41,10 @@ class StudentLeaveController extends Controller
     {
         try {
             $query = StudentLeave::with([
-                'student:id,first_name,last_name,nis',
+                'student:id,first_name,last_name,nis,born_in,born_at,address,village,district,hostel_id,parent_id',
+                'student.hostel:id,name',
+                'student.parents:id,nik,first_name,last_name',
+                'student.activeRoom:id,name',
                 'leaveType',
                 'academicYear',
                 'approver:id,first_name,last_name',
@@ -199,7 +202,7 @@ class StudentLeaveController extends Controller
                 'success' => true,
                 'message' => 'Pengajuan izin berhasil dibuat',
                 'data' => new StudentLeaveResource($leave->load([
-                    'student', 'leaveType', 'academicYear'
+                    'student.hostel', 'student.parents', 'student.activeRoom', 'leaveType', 'academicYear'
                 ]))
             ], 201);
         } catch (Exception $e) {
@@ -222,7 +225,9 @@ class StudentLeaveController extends Controller
     {
         try {
             $leave = StudentLeave::with([
-                'student',
+                'student.hostel',
+                'student.parents',
+                'student.activeRoom',
                 'leaveType',
                 'academicYear',
                 'approver',
@@ -297,7 +302,7 @@ class StudentLeaveController extends Controller
                 'success' => true,
                 'message' => 'Izin berhasil diperbarui',
                 'data' => new StudentLeaveResource($leave->load([
-                    'student', 'leaveType', 'academicYear'
+                    'student.hostel', 'student.parents', 'student.activeRoom', 'leaveType', 'academicYear'
                 ]))
             ]);
         } catch (Exception $e) {

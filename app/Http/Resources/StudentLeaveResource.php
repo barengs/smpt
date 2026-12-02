@@ -16,11 +16,35 @@ class StudentLeaveResource extends JsonResource
                 'id' => $this->creator->id,
                 'name' => $this->creator->first_name . ' ' . $this->creator->last_name,
             ] : null,
-            'student' => [
+            'student' => $this->student ? [
                 'id' => $this->student->id,
-                'name' => $this->student->first_name . ' ' . $this->student->last_name,
+                'name' => trim($this->student->first_name . ' ' . $this->student->last_name),
+                'first_name' => $this->student->first_name,
+                'last_name' => $this->student->last_name,
                 'nis' => $this->student->nis,
-            ],
+                'born_in' => $this->student->born_in,
+                'born_at' => $this->student->born_at,
+                'address' => $this->student->address,
+                'village' => $this->student->village,
+                'district' => $this->student->district,
+                'hostel' => $this->student->relationLoaded('hostel') && $this->student->hostel ? [
+                    'id' => $this->student->hostel->id,
+                    'name' => $this->student->hostel->name,
+                ] : ($this->student->hostel ? [
+                    'id' => $this->student->hostel->id,
+                    'name' => $this->student->hostel->name,
+                ] : null),
+                'room' => $this->student->activeRoom?->first() ? [
+                    'id' => $this->student->activeRoom->first()->id,
+                    'name' => $this->student->activeRoom->first()->name,
+                ] : null,
+                'parents' => $this->student->parents ? [
+                    'id' => $this->student->parents->id,
+                    'name' => trim($this->student->parents->first_name . ' ' . ($this->student->parents->last_name ?? '')),
+                    'first_name' => $this->student->parents->first_name,
+                    'last_name' => $this->student->parents->last_name,
+                ] : null,
+            ] : null,
             'leave_type' => [
                 'id' => $this->leaveType->id,
                 'name' => $this->leaveType->name,
