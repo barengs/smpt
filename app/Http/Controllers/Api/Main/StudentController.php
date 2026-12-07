@@ -155,6 +155,27 @@ class StudentController extends Controller
                 ->first();
             $student->current_room = $currentRoom;
 
+            // Attach village, district, and regency/city names from indonesia_* tables
+            if ($student->village_id && Schema::hasTable('indonesia_villages')) {
+                $region = DB::table('indonesia_villages as v')
+                    ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
+                    ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
+                    ->where('v.id', $student->village_id)
+                    ->orWhere('v.code', $student->village_id)
+                    ->select([
+                        'v.name as village_name',
+                        'd.name as district_name',
+                        'c.name as regency_name',
+                    ])
+                    ->first();
+
+                if ($region) {
+                    $student->village = $student->village ?: $region->village_name;
+                    $student->district = $student->district ?: $region->district_name;
+                    $student->regency = $region->regency_name;
+                }
+            }
+
             // Attach current class
             $currentClass = null;
             if (Schema::hasTable('student_classes') && Schema::hasTable('classrooms')) {
