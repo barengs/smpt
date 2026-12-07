@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\Main;
 
+use App\Exports\HolidayReportExport;
 use App\Http\Controllers\Controller;
 use App\Models\HolidayPeriod;
 use App\Models\HolidayRequirement;
@@ -11,16 +12,53 @@ use App\Models\Student;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Maatwebsite\Excel\Facades\Excel;
 
 class HolidayController extends Controller
 {
     public function index()
     {
         $periods = HolidayPeriod::with('requirements')->orderBy('start_date', 'desc')->get();
+
+        $countsByPeriod = StudentHolidayCheck::selectRaw('
+                holiday_period_id,
+                COUNT(*) as total_santri,
+                SUM(CASE WHEN checkout_at IS NOT NULL THEN 1 ELSE 0 END) as checkout_count,
+                SUM(CASE WHEN checkin_at IS NOT NULL THEN 1 ELSE 0 END) as checkin_count
+            ')
+            ->whereIn('holiday_period_id', $periods->pluck('id'))
+            ->groupBy('holiday_period_id')
+            ->get()
+            ->keyBy('holiday_period_id');
+
+        $periods->each(function ($period) use ($countsByPeriod) {
+            $stat = $countsByPeriod->get($period->id);
+            $checkout = (int) ($stat->checkout_count ?? 0);
+            $checkin = (int) ($stat->checkin_count ?? 0);
+            $period->total_santri = (int) ($stat->total_santri ?? 0);
+            $period->checkout_count = $checkout;
+            $period->checkin_count = $checkin;
+            $period->not_returned_count = max(0, $checkout - $checkin);
+        });
+
         return response()->json([
             'status' => 'success',
             'data' => $periods
         ]);
+    }
+
+    public function exportReport($id)
+    {
+        $period = HolidayPeriod::find($id);
+        if (!$period) {
+            return response()->json(['message' => 'Data tidak ditemukan'], 404);
+        }
+
+        $slug = Str::slug($period->name) ?: 'periode-libur';
+        $filename = 'laporan_libur_' . $slug . '_' . date('Y-m-d_H-i-s') . '.xlsx';
+
+        return Excel::download(new HolidayReportExport($period), $filename, \Maatwebsite\Excel\Excel::XLSX);
     }
 
     public function store(Request $request)

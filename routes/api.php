@@ -348,6 +348,7 @@ Route::group(['prefix' => 'main'], function () {
         Route::put('/{id}', [HolidayController::class, 'update']);
         Route::delete('/{id}', [HolidayController::class, 'destroy']);
         Route::get('/{id}/students', [HolidayController::class, 'getStudents']);
+        Route::get('/{id}/export-report', [HolidayController::class, 'exportReport']);
         Route::post('/{id}/students/{studentId}/toggle-requirement/{requirementId}', [HolidayController::class, 'toggleRequirement']);
         Route::post('/{id}/students/{studentId}/checkout', [HolidayController::class, 'checkout']);
         Route::post('/{id}/students/{studentId}/checkin', [HolidayController::class, 'checkin']);

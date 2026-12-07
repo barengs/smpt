@@ -75,6 +75,7 @@ class DashboardKamtibController extends Controller
             })->values();
                 
             $holidayStats = [
+                'id' => $activeHoliday->id,
                 'title' => $activeHoliday->name,
                 'start_date' => $activeHoliday->start_date,
                 'end_date' => $activeHoliday->end_date,
