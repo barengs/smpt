@@ -70,11 +70,16 @@ class StudentLeave extends Model
         return $this->hasMany(StudentLeaveActivity::class, 'student_leave_id')->orderByDesc('created_at');
     }
 
+    public function violation()
+    {
+        return $this->hasOne(StudentViolation::class, 'student_leave_id');
+    }
+
     // Helper methods
     public function isOverdue()
     {
-        if ($this->status === 'active' && $this->expected_return_date) {
-            return Carbon::now()->isAfter($this->expected_return_date);
+        if (in_array($this->status, ['approved', 'active']) && $this->expected_return_date) {
+            return Carbon::today()->isAfter(Carbon::parse($this->expected_return_date)->startOfDay());
         }
         return false;
     }
@@ -82,11 +87,11 @@ class StudentLeave extends Model
     public function getDaysLate()
     {
         if ($this->expected_return_date) {
-            $returnDate = $this->actual_return_date ?? Carbon::now();
-            $expectedDate = Carbon::parse($this->expected_return_date);
+            $returnDate = ($this->actual_return_date ? Carbon::parse($this->actual_return_date) : Carbon::today())->startOfDay();
+            $expectedDate = Carbon::parse($this->expected_return_date)->startOfDay();
 
             if ($returnDate->isAfter($expectedDate)) {
-                return $returnDate->diffInDays($expectedDate);
+                return (int) $expectedDate->diffInDays($returnDate);
             }
         }
         return 0;

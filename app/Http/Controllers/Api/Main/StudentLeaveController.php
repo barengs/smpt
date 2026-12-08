@@ -23,6 +23,7 @@ use Maatwebsite\Excel\Facades\Excel;
 use Carbon\Carbon;
 use Exception;
 use App\Services\DataScopeService;
+use App\Services\LateLeaveViolationService;
 
 class StudentLeaveController extends Controller
 {
@@ -501,15 +502,16 @@ class StudentLeaveController extends Controller
             DB::beginTransaction();
 
             $reportDate = Carbon::parse($request->report_date);
-            $expectedReturnDate = Carbon::parse($leave->expected_return_date);
-
-            $isLate = $reportDate->isAfter($expectedReturnDate);
-            $lateDays = $isLate ? $reportDate->diffInDays($expectedReturnDate) : 0;
+            $lateViolationService = app(LateLeaveViolationService::class);
+            $lateness = $lateViolationService->calculateLateness($leave, $reportDate);
+            $isLate = $lateness['is_late'];
+            $lateDays = $lateness['late_days'];
+            $reportTime = $request->report_time ?? now()->format('H:i');
 
             $report = StudentLeaveReport::create([
                 'student_leave_id' => $leave->id,
                 'report_date' => $reportDate,
-                'report_time' => $request->report_time ?? now()->format('H:i'),
+                'report_time' => $reportTime,
                 'report_notes' => $request->report_notes,
                 'condition' => $request->condition,
                 'is_late' => $isLate,
@@ -539,7 +541,8 @@ class StudentLeaveController extends Controller
                 ]
             );
 
-            // Auto create penalty if late
+            // Auto create penalty & violation if late
+            $autoViolation = null;
             if ($isLate) {
                 $penaltyDescription = "Terlambat lapor kembali setelah izin selama {$lateDays} hari";
 
@@ -552,6 +555,17 @@ class StudentLeaveController extends Controller
                     'assigned_by' => $request->reported_to,
                     'assigned_at' => now(),
                 ]);
+
+                $violationResult = $lateViolationService->recordLateReturnViolation(
+                    $leave,
+                    $lateDays,
+                    $reportDate,
+                    $reportTime,
+                    $request->reported_to,
+                    $request->report_notes,
+                    false
+                );
+                $autoViolation = $violationResult['violation'];
             }
 
             DB::commit();
@@ -565,7 +579,8 @@ class StudentLeaveController extends Controller
                     'student', 'leaveType', 'report', 'penalties'
                 ])),
                 'is_late' => $isLate,
-                'late_days' => $lateDays
+                'late_days' => $lateDays,
+                'auto_violation' => $autoViolation ? $autoViolation->load(['violation.category']) : null,
             ], 201);
         } catch (Exception $e) {
             DB::rollBack();
@@ -788,26 +803,14 @@ class StudentLeaveController extends Controller
     public function checkOverdueLeaves()
     {
         try {
-            DB::beginTransaction();
-
-            $overdueLeaves = StudentLeave::where('status', 'active')
-                ->whereDate('expected_return_date', '<', now())
-                ->get();
-
-            $updated = 0;
-            foreach ($overdueLeaves as $leave) {
-                $leave->update(['status' => 'overdue']);
-                $updated++;
-            }
-
-            DB::commit();
+            $summary = app(LateLeaveViolationService::class)->processOverdueLeaves();
 
             return response()->json([
                 'success' => true,
-                'message' => "Berhasil memperbarui {$updated} izin menjadi overdue"
+                'message' => "Berhasil memperbarui {$summary['overdue_updated']} izin menjadi overdue, mencatat {$summary['violations_created']} pelanggaran baru, dan memperbarui {$summary['violations_updated']} pelanggaran.",
+                'data' => $summary,
             ]);
         } catch (Exception $e) {
-            DB::rollBack();
             return response()->json([
                 'success' => false,
                 'message' => 'Gagal memeriksa izin overdue',

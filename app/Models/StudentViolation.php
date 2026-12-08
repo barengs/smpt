@@ -40,4 +40,9 @@ class StudentViolation extends Model
     {
         return $this->hasMany(StudentSanction::class, 'student_violation_id');
     }
+
+    public function studentLeave()
+    {
+        return $this->belongsTo(StudentLeave::class, 'student_leave_id');
+    }
 }
