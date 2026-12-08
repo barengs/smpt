@@ -18,11 +18,48 @@ class DashboardKamtibController extends Controller
         $today = Carbon::today();
         
         // 1. Izin Aktif Hari Ini
-        $activeLeaves = StudentLeave::where('status', 'approved')
+        $activeLeaveRecords = StudentLeave::with([
+                'student:id,first_name,last_name,nis,hostel_id,program_id',
+                'student.hostel:id,name',
+                'student.activeRoom:id,name',
+                'student.program:id,name',
+                'leaveType:id,name',
+            ])
+            ->whereIn('status', ['approved', 'active'])
             ->whereDate('start_date', '<=', $today)
             ->whereDate('end_date', '>=', $today)
             ->whereNull('actual_return_date')
-            ->count();
+            ->orderBy('end_date', 'asc')
+            ->get();
+
+        $activeLeaves = $activeLeaveRecords->count();
+
+        $activeLeavesList = $activeLeaveRecords->map(function ($leave) use ($today) {
+            $student = $leave->student;
+            $endDate = Carbon::parse($leave->end_date)->startOfDay();
+            $remainingDays = (int) $today->diffInDays($endDate, false);
+            $activeRoom = $student?->activeRoom?->first();
+
+            return [
+                'id' => $leave->id,
+                'leave_number' => $leave->leave_number,
+                'student_id' => $leave->student_id,
+                'nis' => $student?->nis ?? '-',
+                'student_name' => $student ? trim($student->first_name . ' ' . $student->last_name) : '-',
+                'hostel_name' => $student?->hostel?->name ?? '-',
+                'room_name' => $activeRoom?->name ?? '-',
+                'program_name' => $student?->program?->name ?? '-',
+                'leave_type' => $leave->leaveType?->name ?? '-',
+                'reason' => $leave->reason,
+                'destination' => $leave->destination,
+                'start_date' => $leave->start_date?->format('Y-m-d'),
+                'end_date' => $leave->end_date?->format('Y-m-d'),
+                'expected_return_date' => $leave->expected_return_date?->format('Y-m-d'),
+                'duration_days' => (int) ($leave->duration_days ?? 0),
+                'remaining_days' => $remainingDays,
+                'status' => $leave->status,
+            ];
+        })->values();
             
         // 2. Pelanggaran Hari Ini
         $violationsToday = StudentViolation::whereDate('created_at', $today)->count();
@@ -129,6 +166,7 @@ class DashboardKamtibController extends Controller
             'status' => 'success',
             'data' => [
                 'active_leaves' => $activeLeaves,
+                'active_leaves_list' => $activeLeavesList,
                 'violations_today' => $violationsToday,
                 'holiday' => $holidayStats,
                 'trends' => [
