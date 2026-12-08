@@ -17,6 +17,8 @@ use App\Exports\StudentLeavesReportExport;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Maatwebsite\Excel\Facades\Excel;
 use Carbon\Carbon;
 use Exception;
@@ -333,9 +335,14 @@ class StudentLeaveController extends Controller
                 ], 422);
             }
 
+            $wasApproved = $leave->status === 'approved';
             DB::beginTransaction();
             $leave->update(['status' => 'cancelled']);
             DB::commit();
+
+            if ($wasApproved) {
+                $this->notifyTarbiyahLeaveUpdated($leave);
+            }
 
             return response()->json([
                 'success' => true,
@@ -383,6 +390,8 @@ class StudentLeaveController extends Controller
             ]);
 
             DB::commit();
+
+            $this->notifyTarbiyahLeaveUpdated($leave);
 
             return response()->json([
                 'success' => true,
@@ -546,6 +555,8 @@ class StudentLeaveController extends Controller
             }
 
             DB::commit();
+
+            $this->notifyTarbiyahLeaveUpdated($leave);
 
             return response()->json([
                 'success' => true,
@@ -887,7 +898,13 @@ class StudentLeaveController extends Controller
                 );
             }
 
+            $becameApproved = $leave->all_approved;
+
             DB::commit();
+
+            if ($becameApproved) {
+                $this->notifyTarbiyahLeaveUpdated($leave);
+            }
 
             return response()->json([
                 'success' => true,
@@ -1278,6 +1295,37 @@ class StudentLeaveController extends Controller
 
             default:
                 return "laporan_izin_{$timestamp}.xlsx";
+        }
+    }
+
+    /**
+     * Beri tahu layanan Tarbiyah (non-blocking) agar menghapus cache perizinan aktif
+     * saat izin disetujui, dibatalkan, atau santri melapor kembali.
+     */
+    private function notifyTarbiyahLeaveUpdated(StudentLeave $leave): void
+    {
+        $tarbiyahUrl = rtrim((string) config('services.tarbiyah.url'), '/');
+        if (empty($tarbiyahUrl)) {
+            return;
+        }
+
+        $internalKey = config('services.tarbiyah.internal_key', 'smpt-tarbiyah-internal-secret-2026');
+
+        try {
+            Http::timeout(3)
+                ->withHeaders([
+                    'X-Internal-Key' => $internalKey,
+                    'Accept'         => 'application/json',
+                ])
+                ->post("{$tarbiyahUrl}/api/internal/leaves/sync", [
+                    'leave_id' => $leave->id,
+                    'status'   => $leave->status,
+                ]);
+        } catch (\Throwable $e) {
+            Log::warning('Gagal mengirim ping sinkronisasi izin ke Tarbiyah: ' . $e->getMessage(), [
+                'leave_id' => $leave->id,
+                'status'   => $leave->status,
+            ]);
         }
     }
 }

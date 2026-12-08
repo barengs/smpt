@@ -378,3 +378,4 @@ Route::get('internal/teachers', [\App\Http\Controllers\Api\Internal\InternalStud
 Route::get('internal/staff-photo', [\App\Http\Controllers\Api\Internal\InternalStudentSyncController::class, 'getStaffPhoto']);
 Route::get('internal/programs', [\App\Http\Controllers\Api\Internal\InternalStudentSyncController::class, 'getPrograms']);
 Route::get('internal/academic-years', [\App\Http\Controllers\Api\Internal\InternalStudentSyncController::class, 'getAcademicYears']);
+Route::get('internal/leaves/active', [\App\Http\Controllers\Api\Internal\InternalStudentSyncController::class, 'getActiveLeaves']);

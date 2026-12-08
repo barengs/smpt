@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Program;
 use App\Models\Staff;
 use App\Models\Student;
+use App\Models\StudentLeave;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -282,6 +283,60 @@ class InternalStudentSyncController extends Controller
             'message' => 'Data penempatan kelas lama berhasil diambil',
             'total'   => $rows->count(),
             'data'    => $rows,
+        ], 200);
+    }
+
+    /**
+     * Endpoint untuk Tarbiyah menarik daftar santri yang sedang izin (status disetujui/aktif)
+     * dan belum melaporkan kepulangan ke pondok.
+     */
+    public function getActiveLeaves(Request $request)
+    {
+        $incomingKey = $request->header('X-Internal-Key');
+        $expectedKey = config('services.tarbiyah.internal_key', 'smpt-tarbiyah-internal-secret-2026');
+
+        if (empty($incomingKey) || $incomingKey !== $expectedKey) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Unauthorized: Invalid Internal API Key.',
+            ], 401);
+        }
+
+        $leaves = StudentLeave::with(['student:id,first_name,last_name,nis', 'leaveType:id,name'])
+            ->whereIn('status', ['approved', 'active', 'overdue'])
+            ->whereNull('actual_return_date')
+            ->orderByDesc('approved_at')
+            ->orderByDesc('start_date')
+            ->limit(50)
+            ->get()
+            ->map(function (StudentLeave $leave) {
+                $studentName = $leave->student
+                    ? trim("{$leave->student->first_name} {$leave->student->last_name}")
+                    : '-';
+
+                return [
+                    'id'                   => $leave->id,
+                    'leave_number'         => $leave->leave_number,
+                    'student_id'           => $leave->student_id,
+                    'nis'                  => $leave->student?->nis,
+                    'student_name'         => $studentName,
+                    'leave_type'           => $leave->leaveType?->name ?? 'Izin',
+                    'reason'               => $leave->reason,
+                    'destination'          => $leave->destination,
+                    'start_date'           => $leave->start_date?->format('Y-m-d'),
+                    'end_date'             => $leave->end_date?->format('Y-m-d'),
+                    'expected_return_date' => $leave->expected_return_date?->format('Y-m-d'),
+                    'duration_days'        => $leave->duration_days,
+                    'status'               => $leave->status,
+                    'is_overdue'           => $leave->isOverdue(),
+                    'approved_at'          => $leave->approved_at?->toIso8601String(),
+                ];
+            })
+            ->values();
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => $leaves,
         ], 200);
     }
 }
