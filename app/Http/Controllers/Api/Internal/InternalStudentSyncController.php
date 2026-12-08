@@ -54,7 +54,9 @@ class InternalStudentSyncController extends Controller
             ->get()
             ->keyBy('student_id');
 
-        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent) {
+        $hostelsById = DB::table('hostels')->pluck('name', 'id');
+
+        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent, $hostelsById) {
             $parentName = null;
             if ($s->parents) {
                 $parentName = trim("{$s->parents->first_name} {$s->parents->last_name}") ?: null;
@@ -62,7 +64,7 @@ class InternalStudentSyncController extends Controller
 
             $activeRoom = $activeRoomsByStudent->get($s->id);
             $hostelId = $activeRoom?->hostel_id ?: ($s->hostel_id ?: null);
-            $hostelName = $activeRoom?->hostel_name ?: ($s->hostel?->name ?: null);
+            $hostelName = $activeRoom?->hostel_name ?: ($hostelId ? ($hostelsById->get($hostelId) ?: $s->hostel?->name) : null);
             $roomName = $activeRoom?->room_name ?: null;
 
             return [

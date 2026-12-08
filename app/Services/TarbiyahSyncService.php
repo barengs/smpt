@@ -32,18 +32,22 @@ class TarbiyahSyncService
             ->first();
 
         if ($activeRoom) {
+            $hostelId = $activeRoom->hostel_id ? (int) $activeRoom->hostel_id : ($student->hostel_id ? (int) $student->hostel_id : null);
+            $hostelName = $activeRoom->hostel_name ?: ($hostelId ? DB::table('hostels')->where('id', $hostelId)->value('name') : null);
+
             return [
-                'hostel_id'   => $activeRoom->hostel_id ? (int) $activeRoom->hostel_id : ($student->hostel_id ? (int) $student->hostel_id : null),
-                'hostel_name' => $activeRoom->hostel_name ?: null,
+                'hostel_id'   => $hostelId,
+                'hostel_name' => $hostelName,
                 'room_name'   => $activeRoom->room_name ?: null,
             ];
         }
 
-        $student->loadMissing('hostel:id,name');
+        $hostelId = $student->hostel_id ? (int) $student->hostel_id : null;
+        $hostelName = $hostelId ? DB::table('hostels')->where('id', $hostelId)->value('name') : null;
 
         return [
-            'hostel_id'   => $student->hostel_id ? (int) $student->hostel_id : null,
-            'hostel_name' => $student->hostel?->name ?: null,
+            'hostel_id'   => $hostelId,
+            'hostel_name' => $hostelName,
             'room_name'   => null,
         ];
     }
