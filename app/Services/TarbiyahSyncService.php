@@ -6,11 +6,48 @@ use App\Models\AcademicQuarter;
 use App\Models\AcademicYear;
 use App\Models\Student;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class TarbiyahSyncService
 {
+    /**
+     * Ambil hostel_id, hostel_name, dan room_name terkini dari penempatan kamar aktif santri.
+     *
+     * @return array{hostel_id: ?int, hostel_name: ?string, room_name: ?string}
+     */
+    public static function resolveHostelAndRoom(Student $student): array
+    {
+        $activeRoom = DB::table('student_room_assignments as sra')
+            ->join('rooms as r', 'r.id', '=', 'sra.room_id')
+            ->leftJoin('hostels as h', 'h.id', '=', 'r.hostel_id')
+            ->where('sra.student_id', $student->id)
+            ->where('sra.is_active', true)
+            ->select([
+                'r.name as room_name',
+                'h.id as hostel_id',
+                'h.name as hostel_name',
+            ])
+            ->first();
+
+        if ($activeRoom) {
+            return [
+                'hostel_id'   => $activeRoom->hostel_id ? (int) $activeRoom->hostel_id : ($student->hostel_id ? (int) $student->hostel_id : null),
+                'hostel_name' => $activeRoom->hostel_name ?: null,
+                'room_name'   => $activeRoom->room_name ?: null,
+            ];
+        }
+
+        $student->loadMissing('hostel:id,name');
+
+        return [
+            'hostel_id'   => $student->hostel_id ? (int) $student->hostel_id : null,
+            'hostel_name' => $student->hostel?->name ?: null,
+            'room_name'   => null,
+        ];
+    }
+
     /**
      * Kirim data santri aktif ke Tarbiyah secara push (service-to-service).
      */
@@ -26,6 +63,7 @@ class TarbiyahSyncService
 
         try {
             $student->loadMissing('parents');
+            $hostelInfo = self::resolveHostelAndRoom($student);
 
             $parentName = null;
             if ($student->parents) {
@@ -49,7 +87,9 @@ class TarbiyahSyncService
                 'nis'          => $student->nis,
                 'period'       => $student->period ?? null,
                 'program_id'   => $student->program_id ?: null,
-                'hostel_id'    => $student->hostel_id ?: null,
+                'hostel_id'    => $hostelInfo['hostel_id'],
+                'hostel_name'  => $hostelInfo['hostel_name'],
+                'room_name'    => $hostelInfo['room_name'],
                 'name'         => trim("{$student->first_name} {$student->last_name}"),
                 'gender'       => $student->gender ?? 'L',
                 'status'       => $student->status ?? 'Aktif',

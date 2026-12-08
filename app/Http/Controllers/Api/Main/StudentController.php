@@ -402,6 +402,8 @@ class StudentController extends Controller
 
             DB::commit();
 
+            \App\Services\TarbiyahSyncService::syncStudent($student->fresh());
+
             $assignment = DB::table('student_room_assignments')->where('id', $assignmentId)->first();
 
             return response()->json([

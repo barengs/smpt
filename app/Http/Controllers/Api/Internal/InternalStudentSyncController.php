@@ -7,6 +7,7 @@ use App\Models\Program;
 use App\Models\Staff;
 use App\Models\Student;
 use App\Models\StudentLeave;
+use App\Services\TarbiyahSyncService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -29,7 +30,7 @@ class InternalStudentSyncController extends Controller
             ], 401);
         }
 
-        $query = Student::with(['parents'])
+        $query = Student::with(['parents', 'hostel:id,name'])
             ->where('status', 'Aktif')
             ->whereNotNull('nis');
 
@@ -37,11 +38,32 @@ class InternalStudentSyncController extends Controller
             $query->where('updated_at', '>=', $request->input('since'));
         }
 
-        $students = $query->get()->map(function ($s) {
+        $studentModels = $query->get();
+
+        $activeRoomsByStudent = DB::table('student_room_assignments as sra')
+            ->join('rooms as r', 'r.id', '=', 'sra.room_id')
+            ->leftJoin('hostels as h', 'h.id', '=', 'r.hostel_id')
+            ->whereIn('sra.student_id', $studentModels->pluck('id')->all())
+            ->where('sra.is_active', true)
+            ->select([
+                'sra.student_id',
+                'r.name as room_name',
+                'h.id as hostel_id',
+                'h.name as hostel_name',
+            ])
+            ->get()
+            ->keyBy('student_id');
+
+        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent) {
             $parentName = null;
             if ($s->parents) {
                 $parentName = trim("{$s->parents->first_name} {$s->parents->last_name}") ?: null;
             }
+
+            $activeRoom = $activeRoomsByStudent->get($s->id);
+            $hostelId = $activeRoom?->hostel_id ?: ($s->hostel_id ?: null);
+            $hostelName = $activeRoom?->hostel_name ?: ($s->hostel?->name ?: null);
+            $roomName = $activeRoom?->room_name ?: null;
 
             return [
                 'santri_id'    => $s->id,
@@ -50,7 +72,9 @@ class InternalStudentSyncController extends Controller
                 'nis'          => $s->nis,
                 'period'       => $s->period, // Angkatan (tahun Hijriah, mis. 1445-1446)
                 'program_id'   => $s->program_id ?: null,
-                'hostel_id'    => $s->hostel_id ?: null,
+                'hostel_id'    => $hostelId,
+                'hostel_name'  => $hostelName,
+                'room_name'    => $roomName,
                 'nik'          => $s->nik,
                 'name'         => trim("{$s->first_name} {$s->last_name}"),
                 'gender'       => $s->gender ?? 'L',
@@ -70,6 +94,54 @@ class InternalStudentSyncController extends Controller
             'message' => 'Data santri aktif berhasil diambil',
             'total'   => $students->count(),
             'data'    => $students,
+        ], 200);
+    }
+
+    /**
+     * Endpoint untuk Tarbiyah mengambil informasi asrama dan kamar aktif seorang santri.
+     * Dipanggil dengan header X-Internal-Key berdasarkan nis atau santri_id.
+     */
+    public function getStudentHostelInfo(Request $request)
+    {
+        $incomingKey = $request->header('X-Internal-Key');
+        $expectedKey = config('services.tarbiyah.internal_key', 'smpt-tarbiyah-internal-secret-2026');
+
+        if (empty($incomingKey) || $incomingKey !== $expectedKey) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Unauthorized: Invalid Internal API Key.',
+            ], 401);
+        }
+
+        $nis = $request->query('nis');
+        $santriId = $request->query('santri_id');
+
+        $student = null;
+        if (!empty($nis)) {
+            $student = Student::where('nis', $nis)->first();
+        }
+        if (!$student && !empty($santriId)) {
+            $student = Student::find($santriId);
+        }
+
+        if (!$student) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Santri tidak ditemukan',
+            ], 404);
+        }
+
+        $hostelInfo = TarbiyahSyncService::resolveHostelAndRoom($student);
+
+        return response()->json([
+            'status' => 'success',
+            'data'   => [
+                'santri_id'   => $student->id,
+                'nis'         => $student->nis,
+                'hostel_id'   => $hostelInfo['hostel_id'],
+                'hostel_name' => $hostelInfo['hostel_name'],
+                'room_name'   => $hostelInfo['room_name'],
+            ],
         ], 200);
     }
 
