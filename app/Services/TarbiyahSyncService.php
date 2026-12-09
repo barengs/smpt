@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class TarbiyahSyncService
 {
@@ -53,6 +54,48 @@ class TarbiyahSyncService
     }
 
     /**
+     * Resolve alamat lengkap dan wilayah (desa, kecamatan, kabupaten) dari tabel indonesia_*.
+     *
+     * @return array{address: ?string, village_id: ?int, village: ?string, district: ?string, regency: ?string, postal_code: ?string, last_education: ?string}
+     */
+    public static function resolveAddressAndRegion(Student $student): array
+    {
+        $village = $student->village ?: null;
+        $district = $student->district ?: null;
+        $regency = null;
+
+        if ($student->village_id && Schema::hasTable('indonesia_villages')) {
+            $region = DB::table('indonesia_villages as v')
+                ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
+                ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
+                ->where('v.id', $student->village_id)
+                ->orWhere('v.code', $student->village_id)
+                ->select([
+                    'v.name as village_name',
+                    'd.name as district_name',
+                    'c.name as regency_name',
+                ])
+                ->first();
+
+            if ($region) {
+                $village = $village ?: $region->village_name;
+                $district = $district ?: $region->district_name;
+                $regency = $region->regency_name ?: null;
+            }
+        }
+
+        return [
+            'address'        => $student->address ?: null,
+            'village_id'     => $student->village_id ? (int) $student->village_id : null,
+            'village'        => $village,
+            'district'       => $district,
+            'regency'        => $regency,
+            'postal_code'    => $student->postal_code ?: null,
+            'last_education' => $student->last_education ?: null,
+        ];
+    }
+
+    /**
      * Kirim data santri aktif ke Tarbiyah secara push (service-to-service).
      */
     public static function syncStudent(Student $student): bool
@@ -68,6 +111,7 @@ class TarbiyahSyncService
         try {
             $student->loadMissing('parents');
             $hostelInfo = self::resolveHostelAndRoom($student);
+            $addressInfo = self::resolveAddressAndRegion($student);
 
             $parentName = null;
             if ($student->parents) {
@@ -86,24 +130,30 @@ class TarbiyahSyncService
                 'Accept'         => 'application/json',
                 'Content-Type'   => 'application/json',
             ])->post("{$tarbiyahUrl}/api/internal/students/sync", [
-                'santri_id'    => $student->id,
-                'parent_id'    => $student->parent_id ?: $student->parents?->nik ?: null,
-                'nis'          => $student->nis,
-                'period'       => $student->period ?? null,
-                'program_id'   => $student->program_id ?: null,
-                'hostel_id'    => $hostelInfo['hostel_id'],
-                'hostel_name'  => $hostelInfo['hostel_name'],
-                'room_name'    => $hostelInfo['room_name'],
-                'name'         => trim("{$student->first_name} {$student->last_name}"),
-                'gender'       => $student->gender ?? 'L',
-                'status'       => $student->status ?? 'Aktif',
-                'parent_name'  => $parentName,
-                'parent_phone' => $student->parents?->phone ?? $student->phone ?? null,
-                'address'      => $student->address ?? null,
-                'nik'          => $student->nik ?? null,
-                'born_in'      => $student->born_in ?? null,
-                'born_at'      => $bornAt,
-                'photo'        => $student->photo ?? null,
+                'santri_id'      => $student->id,
+                'parent_id'      => $student->parent_id ?: $student->parents?->nik ?: null,
+                'nis'            => $student->nis,
+                'period'         => $student->period ?? null,
+                'program_id'     => $student->program_id ?: null,
+                'hostel_id'      => $hostelInfo['hostel_id'],
+                'hostel_name'    => $hostelInfo['hostel_name'],
+                'room_name'      => $hostelInfo['room_name'],
+                'name'           => trim("{$student->first_name} {$student->last_name}"),
+                'gender'         => $student->gender ?? 'L',
+                'status'         => $student->status ?? 'Aktif',
+                'phone'          => $student->phone ?? null,
+                'parent_name'    => $parentName,
+                'parent_phone'   => $student->parents?->phone ?? $student->phone ?? null,
+                'address'        => $addressInfo['address'],
+                'village_id'     => $addressInfo['village_id'],
+                'village'        => $addressInfo['village'],
+                'district'       => $addressInfo['district'],
+                'postal_code'    => $addressInfo['postal_code'],
+                'last_education' => $addressInfo['last_education'],
+                'nik'            => $student->nik ?? null,
+                'born_in'        => $student->born_in ?? null,
+                'born_at'        => $bornAt,
+                'photo'          => $student->photo ?? null,
             ]);
 
             if ($response->successful()) {

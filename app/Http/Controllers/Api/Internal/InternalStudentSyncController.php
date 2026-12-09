@@ -56,7 +56,32 @@ class InternalStudentSyncController extends Controller
 
         $hostelsById = DB::table('hostels')->pluck('name', 'id');
 
-        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent, $hostelsById) {
+        $regionsByVillageId = [];
+        $villageIds = $studentModels->pluck('village_id')->filter()->unique()->values()->all();
+        if (! empty($villageIds) && Schema::hasTable('indonesia_villages')) {
+            $regionRows = DB::table('indonesia_villages as v')
+                ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
+                ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
+                ->whereIn('v.id', $villageIds)
+                ->orWhereIn('v.code', $villageIds)
+                ->select([
+                    'v.id as village_pk',
+                    'v.code as village_code',
+                    'v.name as village_name',
+                    'd.name as district_name',
+                    'c.name as regency_name',
+                ])
+                ->get();
+
+            foreach ($regionRows as $row) {
+                $regionsByVillageId[$row->village_pk] = $row;
+                if (! empty($row->village_code)) {
+                    $regionsByVillageId[$row->village_code] = $row;
+                }
+            }
+        }
+
+        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent, $hostelsById, $regionsByVillageId) {
             $parentName = null;
             if ($s->parents) {
                 $parentName = trim("{$s->parents->first_name} {$s->parents->last_name}") ?: null;
@@ -67,27 +92,38 @@ class InternalStudentSyncController extends Controller
             $hostelName = $activeRoom?->hostel_name ?: ($hostelId ? ($hostelsById->get($hostelId) ?: $s->hostel?->name) : null);
             $roomName = $activeRoom?->room_name ?: null;
 
+            $region = $s->village_id ? ($regionsByVillageId[$s->village_id] ?? null) : null;
+            $villageName = $s->village ?: ($region?->village_name ?: null);
+            $districtName = $s->district ?: ($region?->district_name ?: null);
+            $regencyName = $region?->regency_name ?: null;
+
             return [
-                'santri_id'    => $s->id,
-                'parent_id'    => $s->parent_id ?: $s->parents?->nik ?: null,
-                'kk'           => $s->kk ?? $s->parents?->kk ?? null,
-                'nis'          => $s->nis,
-                'period'       => $s->period, // Angkatan (tahun Hijriah, mis. 1445-1446)
-                'program_id'   => $s->program_id ?: null,
-                'hostel_id'    => $hostelId,
-                'hostel_name'  => $hostelName,
-                'room_name'    => $roomName,
-                'nik'          => $s->nik,
-                'name'         => trim("{$s->first_name} {$s->last_name}"),
-                'gender'       => $s->gender ?? 'L',
-                'status'       => 'aktif',
-                'phone'        => $s->phone ?? null,
-                'parent_name'  => $parentName,
-                'parent_phone' => $s->parents?->phone ?? $s->phone ?? null,
-                'address'      => $s->address,
-                'born_in'      => $s->born_in,
-                'born_at'      => $s->born_at ? (is_string($s->born_at) ? substr($s->born_at, 0, 10) : $s->born_at->format('Y-m-d')) : null,
-                'photo'        => $s->photo,
+                'santri_id'      => $s->id,
+                'parent_id'      => $s->parent_id ?: $s->parents?->nik ?: null,
+                'kk'             => $s->kk ?? $s->parents?->kk ?? null,
+                'nis'            => $s->nis,
+                'period'         => $s->period, // Angkatan (tahun Hijriah, mis. 1445-1446)
+                'program_id'     => $s->program_id ?: null,
+                'hostel_id'      => $hostelId,
+                'hostel_name'    => $hostelName,
+                'room_name'      => $roomName,
+                'nik'            => $s->nik,
+                'name'           => trim("{$s->first_name} {$s->last_name}"),
+                'gender'         => $s->gender ?? 'L',
+                'status'         => 'aktif',
+                'phone'          => $s->phone ?? null,
+                'parent_name'    => $parentName,
+                'parent_phone'   => $s->parents?->phone ?? $s->phone ?? null,
+                'address'        => $s->address,
+                'village_id'     => $s->village_id ?: null,
+                'village'        => $villageName,
+                'district'       => $districtName,
+                'regency'        => $regencyName,
+                'postal_code'    => $s->postal_code ?? null,
+                'last_education' => $s->last_education ?? null,
+                'born_in'        => $s->born_in,
+                'born_at'        => $s->born_at ? (is_string($s->born_at) ? substr($s->born_at, 0, 10) : $s->born_at->format('Y-m-d')) : null,
+                'photo'          => $s->photo,
             ];
         });
 
@@ -133,16 +169,26 @@ class InternalStudentSyncController extends Controller
             ], 404);
         }
 
+        $student->loadMissing('parents');
         $hostelInfo = TarbiyahSyncService::resolveHostelAndRoom($student);
+        $addressInfo = TarbiyahSyncService::resolveAddressAndRegion($student);
 
         return response()->json([
             'status' => 'success',
             'data'   => [
-                'santri_id'   => $student->id,
-                'nis'         => $student->nis,
-                'hostel_id'   => $hostelInfo['hostel_id'],
-                'hostel_name' => $hostelInfo['hostel_name'],
-                'room_name'   => $hostelInfo['room_name'],
+                'santri_id'      => $student->id,
+                'nis'            => $student->nis,
+                'hostel_id'      => $hostelInfo['hostel_id'],
+                'hostel_name'    => $hostelInfo['hostel_name'],
+                'room_name'      => $hostelInfo['room_name'],
+                'address'        => $addressInfo['address'],
+                'village_id'     => $addressInfo['village_id'],
+                'village'        => $addressInfo['village'],
+                'district'       => $addressInfo['district'],
+                'regency'        => $addressInfo['regency'],
+                'postal_code'    => $addressInfo['postal_code'],
+                'last_education' => $addressInfo['last_education'],
+                'phone'          => $student->phone ?: $student->parents?->phone ?: null,
             ],
         ], 200);
     }
