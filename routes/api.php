@@ -278,6 +278,8 @@ Route::group(['prefix' => 'main'], function () {
     Route::get('student/{id}/top-up-history', [StudentController::class, 'getTopUpHistory'])->name('student.top-up-history');
     Route::post('student/{id}/top-up', [StudentController::class, 'submitTopUp'])->name('student.top-up');
     Route::get('student/{id}/education-history', [StudentController::class, 'getEducationHistory'])->name('student.education-history');
+    Route::get('student/{id}/presences', [StudentController::class, 'getPresences'])->name('student.presences');
+    Route::get('presence', [StudentController::class, 'getPresencesByQuery'])->name('presence.index');
 
     // Exam Clearance (Gerbang Ujian Triwulan & Dispensasi Finansial)
     Route::group(['prefix' => 'exam-clearance'], function () {

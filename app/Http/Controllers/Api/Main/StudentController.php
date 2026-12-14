@@ -1235,4 +1235,152 @@ class StudentController extends Controller
             ], 200);
         }
     }
+
+    /**
+     * Ambil riwayat presensi KBM santri dari sistem Tarbiyah via internal Service-to-Service.
+     * GET /api/main/student/{id}/presences
+     */
+    public function getPresences(Request $request, $id)
+    {
+        $student = Student::findOrFail($id);
+        $emptySummary = [
+            'total' => 0,
+            'hadir' => 0,
+            'izin' => 0,
+            'sakit' => 0,
+            'alpa' => 0,
+        ];
+
+        if (empty($student->nis)) {
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Santri belum memiliki NIS untuk data presensi.',
+                'data' => [
+                    'nis' => null,
+                    'summary' => $emptySummary,
+                    'presences' => [],
+                ],
+            ]);
+        }
+
+        $perPage = min(max((int) $request->query('per_page', 50), 1), 200);
+        $force = $request->boolean('force');
+
+        $tarbiyahUrl = rtrim((string) config('services.tarbiyah.url', 'http://127.0.0.1:8002'), '/');
+        $tarbiyahKey = config('services.tarbiyah.internal_key', 'smpt-tarbiyah-internal-secret-2026');
+        $freshCacheKey = "tarbiyah:presences:fresh:{$student->nis}:{$perPage}";
+        $staleCacheKey = "tarbiyah:presences:stale:{$student->nis}:{$perPage}";
+
+        if (! $force && ($cachedData = Cache::get($freshCacheKey))) {
+            return response()->json([
+                'status' => 'success',
+                'data' => $cachedData,
+            ]);
+        }
+
+        try {
+            $response = Http::timeout(6)->withHeaders([
+                'X-Internal-Key' => $tarbiyahKey,
+                'Accept' => 'application/json',
+            ])->get("{$tarbiyahUrl}/api/internal/students/{$student->nis}/presences", [
+                'per_page' => $perPage,
+            ]);
+
+            if ($response->successful()) {
+                $data = $response->json('data');
+                Cache::put($freshCacheKey, $data, now()->addMinutes(3));
+                Cache::put($staleCacheKey, $data, now()->addHours(24));
+
+                return response()->json([
+                    'status' => 'success',
+                    'data' => $data,
+                ]);
+            }
+
+            if ($response->status() === 404) {
+                return response()->json([
+                    'status' => 'success',
+                    'message' => 'Data presensi santri belum tercatat di sistem Tarbiyah.',
+                    'data' => [
+                        'nis' => $student->nis,
+                        'summary' => $emptySummary,
+                        'presences' => [],
+                    ],
+                ]);
+            }
+
+            Log::warning("Tarbiyah Presences: respon gagal status {$response->status()}", [
+                'nis' => $student->nis,
+                'body' => $response->body(),
+            ]);
+
+            if ($staleData = Cache::get($staleCacheKey)) {
+                $staleData['is_offline'] = true;
+
+                return response()->json([
+                    'status' => 'warning',
+                    'message' => 'Layanan Tarbiyah bermasalah. Menampilkan data presensi cache terakhir.',
+                    'data' => $staleData,
+                ], 200);
+            }
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal mengambil data presensi dari Tarbiyah.',
+                'data' => null,
+            ], 502);
+        } catch (\Exception $e) {
+            Log::error('Tarbiyah Presences: error koneksi ke Tarbiyah', [
+                'nis' => $student->nis,
+                'error' => $e->getMessage(),
+            ]);
+
+            if ($staleData = Cache::get($staleCacheKey)) {
+                $staleData['is_offline'] = true;
+
+                return response()->json([
+                    'status' => 'warning',
+                    'message' => 'Layanan Tarbiyah (presensi) sedang tidak dapat dihubungi. Menampilkan data cache terakhir.',
+                    'data' => $staleData,
+                ], 200);
+            }
+
+            return response()->json([
+                'status' => 'warning',
+                'message' => 'Layanan Tarbiyah (presensi) sedang tidak dapat dihubungi.',
+                'data' => [
+                    'nis' => $student->nis,
+                    'summary' => $emptySummary,
+                    'presences' => [],
+                    'is_offline' => true,
+                ],
+            ], 200);
+        }
+    }
+
+    /**
+     * Endpoint kompatibilitas: GET /api/main/presence?student_id={id}&per_page=50
+     */
+    public function getPresencesByQuery(Request $request)
+    {
+        $studentId = $request->query('student_id');
+        if (empty($studentId)) {
+            return response()->json([
+                'status' => 'success',
+                'data' => [
+                    'nis' => null,
+                    'summary' => [
+                        'total' => 0,
+                        'hadir' => 0,
+                        'izin' => 0,
+                        'sakit' => 0,
+                        'alpa' => 0,
+                    ],
+                    'presences' => [],
+                ],
+            ]);
+        }
+
+        return $this->getPresences($request, $studentId);
+    }
 }
