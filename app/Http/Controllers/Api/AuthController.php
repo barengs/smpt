@@ -5,7 +5,11 @@ namespace App\Http\Controllers\Api;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\DeleteAccountRequest;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class AuthController extends Controller
 {
@@ -263,6 +267,58 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Profil berhasil diperbarui.',
             'data' => $userData,
+        ]);
+    }
+
+    /**
+     * Delete (soft-delete & anonymize email) the authenticated user account.
+     */
+    public function deleteAccount(DeleteAccountRequest $request)
+    {
+        $user = auth()->user();
+        if (! $user) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
+        if (! Hash::check($request->input('password'), $user->password)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Password tidak sesuai.',
+            ], 422);
+        }
+
+        if ($user->isSuperAdmin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Akun Super Admin tidak dapat dihapus melalui aplikasi.',
+            ], 403);
+        }
+
+        DB::transaction(function () use ($user) {
+            if (Schema::hasTable('user_device_tokens')) {
+                DB::table('user_device_tokens')
+                    ->where('user_id', $user->id)
+                    ->delete();
+            }
+
+            $user->email = 'deleted_' . $user->id . '_' . now()->timestamp . '@deleted.local';
+            $user->save();
+
+            $user->delete();
+        });
+
+        try {
+            auth('api')->logout();
+        } catch (\Throwable $e) {
+            // Abaikan jika token sudah tidak dapat di-invalidate
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Akun Anda berhasil dihapus.',
         ]);
     }
 
