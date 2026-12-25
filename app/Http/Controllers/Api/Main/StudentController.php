@@ -871,12 +871,14 @@ class StudentController extends Controller
                 $accountData = $accountRes->json('data');
             }
 
-            // 2. Ambil riwayat transaksi
+            // 2. Ambil riwayat transaksi (7 hari terakhir)
             $transactionsRes = Http::withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
                 'Accept' => 'application/json',
             ])->get("{$bankUrl}/api/internal/account/{$nis}/transactions", [
-                'per_page' => 100, // Ambil 100 transaksi terakhir
+                'per_page' => 100,
+                'start_date' => now()->subDays(6)->toDateString(),
+                'end_date' => now()->toDateString(),
             ]);
 
             $transactionsData = [];
@@ -1066,10 +1068,16 @@ class StudentController extends Controller
                 }
             }
 
-            $bankUrl = config('services.bank_santri.url');
+            $bankUrl = rtrim((string) config('services.bank_santri.url'), '/');
             $bankInternalKey = config('services.bank_santri.internal_key');
 
             $file = $request->file('payment_proof');
+            $extension = $file->guessExtension() ?: 'jpg';
+            $originalName = $file->getClientOriginalName() ?: "proof.{$extension}";
+            if (! pathinfo($originalName, PATHINFO_EXTENSION)) {
+                $originalName .= ".{$extension}";
+            }
+            $mimeType = $file->getMimeType() ?: 'application/octet-stream';
 
             $postData = [
                 'account_number' => $nis,
@@ -1088,14 +1096,15 @@ class StudentController extends Controller
                 $postData['addon_item_ids'] = is_array($addons) ? json_encode($addons) : (string) $addons;
             }
 
-            $response = Http::withHeaders([
+            $response = Http::timeout(30)->withHeaders([
                 'X-Internal-Key' => $bankInternalKey,
                 'Accept' => 'application/json',
             ])
                 ->attach(
                     'payment_proof',
                     file_get_contents($file->getRealPath()),
-                    $file->getClientOriginalName()
+                    $originalName,
+                    ['Content-Type' => $mimeType]
                 )
                 ->post("{$bankUrl}/api/internal/top-up/bank-transfer", $postData);
 
