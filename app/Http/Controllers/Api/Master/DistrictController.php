@@ -46,13 +46,16 @@ class DistrictController extends Controller
     }
 
     /**
-     * Find district by NIK prefix (first 6 digits = district code).
+     * Find district (with city & province) by NIK prefix (first 6 digits = district code).
      */
     public function showByNik(string $nik)
     {
         try {
-            $code = substr($nik, 0, 6);
-            $district = District::where('code', $code)->first();
+            $cleanNik = preg_replace('/\D+/', '', $nik) ?? '';
+            $code = substr($cleanNik, 0, 6);
+            $district = strlen($code) === 6
+                ? District::with(['city.province'])->where('code', $code)->first()
+                : null;
 
             return response()->json([
                 'status' => 'success',

@@ -56,32 +56,9 @@ class InternalStudentSyncController extends Controller
 
         $hostelsById = DB::table('hostels')->pluck('name', 'id');
 
-        $regionsByVillageId = [];
-        $villageIds = $studentModels->pluck('village_id')->filter()->unique()->values()->all();
-        if (! empty($villageIds) && Schema::hasTable('indonesia_villages')) {
-            $regionRows = DB::table('indonesia_villages as v')
-                ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
-                ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
-                ->whereIn('v.id', $villageIds)
-                ->orWhereIn('v.code', $villageIds)
-                ->select([
-                    'v.id as village_pk',
-                    'v.code as village_code',
-                    'v.name as village_name',
-                    'd.name as district_name',
-                    'c.name as regency_name',
-                ])
-                ->get();
+        \App\Services\RegionResolverService::attachToMany($studentModels);
 
-            foreach ($regionRows as $row) {
-                $regionsByVillageId[$row->village_pk] = $row;
-                if (! empty($row->village_code)) {
-                    $regionsByVillageId[$row->village_code] = $row;
-                }
-            }
-        }
-
-        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent, $hostelsById, $regionsByVillageId) {
+        $students = $studentModels->map(function ($s) use ($activeRoomsByStudent, $hostelsById) {
             $parentName = null;
             if ($s->parents) {
                 $parentName = trim("{$s->parents->first_name} {$s->parents->last_name}") ?: null;
@@ -92,10 +69,9 @@ class InternalStudentSyncController extends Controller
             $hostelName = $activeRoom?->hostel_name ?: ($hostelId ? ($hostelsById->get($hostelId) ?: $s->hostel?->name) : null);
             $roomName = $activeRoom?->room_name ?: null;
 
-            $region = $s->village_id ? ($regionsByVillageId[$s->village_id] ?? null) : null;
-            $villageName = $s->village ?: ($region?->village_name ?: null);
-            $districtName = $s->district ?: ($region?->district_name ?: null);
-            $regencyName = $region?->regency_name ?: null;
+            $villageName = $s->village ?: null;
+            $districtName = $s->district ?: null;
+            $regencyName = $s->regency ?: null;
 
             return [
                 'santri_id'      => $s->id,

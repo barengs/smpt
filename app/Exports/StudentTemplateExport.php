@@ -31,7 +31,7 @@ class StudentTemplateExport implements FromArray, WithHeadings, WithColumnWidths
                 'Jakarta',
                 '2005-01-15',
                 'SMP',
-                '1',
+                '',
                 'Desa Contoh',
                 'Kec. Contoh',
                 '12345',

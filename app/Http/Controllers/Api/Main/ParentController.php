@@ -497,66 +497,11 @@ class ParentController extends Controller
     }
 
     /**
-     * Batch-attach village, district, and regency names from indonesia_* tables.
+     * Batch-attach village, district, and regency names with consistency validation.
      */
     protected function attachRegionNames($items): void
     {
-        if (! Schema::hasTable('indonesia_villages') || ! Schema::hasTable('indonesia_districts') || ! Schema::hasTable('indonesia_cities')) {
-            return;
-        }
-
-        $villageIds = collect($items)
-            ->filter()
-            ->pluck('village_id')
-            ->filter(fn ($v) => $v !== null && trim((string) $v) !== '')
-            ->map(fn ($v) => trim((string) $v))
-            ->unique()
-            ->values()
-            ->all();
-
-        if (empty($villageIds)) {
-            return;
-        }
-
-        $regions = DB::table('indonesia_villages as v')
-            ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
-            ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
-            ->where(function ($q) use ($villageIds) {
-                $q->whereIn('v.id', $villageIds)
-                  ->orWhereIn('v.code', $villageIds);
-            })
-            ->select([
-                'v.id as village_id',
-                'v.code as village_code',
-                'v.name as village_name',
-                'd.name as district_name',
-                'c.name as regency_name',
-            ])
-            ->get();
-
-        $regionMap = [];
-        foreach ($regions as $region) {
-            if ($region->village_id !== null) {
-                $regionMap[(string) $region->village_id] = $region;
-            }
-            if ($region->village_code !== null) {
-                $regionMap[(string) $region->village_code] = $region;
-            }
-        }
-
-        foreach ($items as $item) {
-            if (! $item || empty($item->village_id)) {
-                continue;
-            }
-            $region = $regionMap[trim((string) $item->village_id)] ?? null;
-            if (! $region) {
-                continue;
-            }
-
-            $item->village = ($item->village ?? null) ?: $region->village_name;
-            $item->district = ($item->district ?? null) ?: $region->district_name;
-            $item->regency = ($item->regency ?? null) ?: $region->regency_name;
-        }
+        \App\Services\RegionResolverService::attachToMany($items);
     }
 
     /**

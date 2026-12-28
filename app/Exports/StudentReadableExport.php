@@ -3,8 +3,7 @@
 namespace App\Exports;
 
 use App\Models\Student;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
+use App\Services\RegionResolverService;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
@@ -22,28 +21,7 @@ class StudentReadableExport implements FromCollection, WithHeadings, WithMapping
     public function collection()
     {
         $students = Student::with(['program', 'hostel', 'parents', 'activeRoom'])->get();
-
-        $villageIds = $students->pluck('village_id')->filter()->unique()->values();
-        if ($villageIds->isNotEmpty() && Schema::hasTable('indonesia_villages')) {
-            $regions = DB::table('indonesia_villages as v')
-                ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
-                ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
-                ->whereIn('v.id', $villageIds)
-                ->orWhereIn('v.code', $villageIds)
-                ->select([
-                    'v.id as village_id',
-                    'v.code as village_code',
-                    'v.name as village_name',
-                    'd.name as district_name',
-                    'c.name as regency_name',
-                ])
-                ->get();
-
-            foreach ($regions as $r) {
-                $this->regionMap[(string) $r->village_id] = $r;
-                $this->regionMap[(string) $r->village_code] = $r;
-            }
-        }
+        RegionResolverService::attachToMany($students);
 
         return $students;
     }
@@ -59,10 +37,9 @@ class StudentReadableExport implements FromCollection, WithHeadings, WithMapping
             $roomName = $student->activeRoom->first()->name;
         }
 
-        $region = $student->village_id ? ($this->regionMap[(string) $student->village_id] ?? null) : null;
-        $villageName = $student->village ?: ($region->village_name ?? '-');
-        $districtName = $student->district ?: ($region->district_name ?? '-');
-        $regencyName = $region->regency_name ?? '-';
+        $villageName = $student->village ?: '-';
+        $districtName = $student->district ?: '-';
+        $regencyName = $student->regency ?: '-';
 
         $parentName = $student->parents
             ? (trim($student->parents->first_name . ' ' . ($student->parents->last_name ?? '')) ?: '-')

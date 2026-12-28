@@ -184,30 +184,23 @@ class StudentsImport implements
 
                 // KK Duplicates are ALLOWED (No check performed)
 
-                // Resolve village name & district name from village_id if not provided
+                // Resolve village name, district name, and validate village_id consistently
                 $village = $this->getValueByKeys($row, ['village', 'desa', 'kelurahan', 'desa_kelurahan']);
                 $district = $this->getValueByKeys($row, ['district', 'kecamatan']);
-                
-                if (empty($village) || empty($district)) {
-                    if ($villageId) {
-                        $villageRow = DB::table('indonesia_villages')
-                            ->where('id', $villageId)
-                            ->orWhere('code', $villageId)
-                            ->first();
-                        if ($villageRow) {
-                            if (empty($village)) {
-                                $village = $villageRow->name;
-                            }
-                            if (empty($district)) {
-                                $districtRow = DB::table('indonesia_districts')
-                                    ->where('code', $villageRow->district_code)
-                                    ->first();
-                                if ($districtRow) {
-                                    $district = $districtRow->name;
-                                }
-                            }
-                        }
-                    }
+
+                $resolvedRegion = \App\Services\RegionResolverService::resolve(
+                    $villageId,
+                    $village !== null ? (string) $village : null,
+                    $district !== null ? (string) $district : null,
+                    $nik
+                );
+
+                $villageId = $resolvedRegion['village_id'];
+                if (empty($village)) {
+                    $village = $resolvedRegion['village'];
+                }
+                if (empty($district)) {
+                    $district = $resolvedRegion['district'];
                 }
 
                 DB::beginTransaction();

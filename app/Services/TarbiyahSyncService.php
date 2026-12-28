@@ -60,36 +60,14 @@ class TarbiyahSyncService
      */
     public static function resolveAddressAndRegion(Student $student): array
     {
-        $village = $student->village ?: null;
-        $district = $student->district ?: null;
-        $regency = null;
-
-        if ($student->village_id && Schema::hasTable('indonesia_villages')) {
-            $region = DB::table('indonesia_villages as v')
-                ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
-                ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
-                ->where('v.id', $student->village_id)
-                ->orWhere('v.code', $student->village_id)
-                ->select([
-                    'v.name as village_name',
-                    'd.name as district_name',
-                    'c.name as regency_name',
-                ])
-                ->first();
-
-            if ($region) {
-                $village = $village ?: $region->village_name;
-                $district = $district ?: $region->district_name;
-                $regency = $region->regency_name ?: null;
-            }
-        }
+        $resolved = RegionResolverService::resolveForModel($student);
 
         return [
             'address'        => $student->address ?: null,
-            'village_id'     => $student->village_id ? (int) $student->village_id : null,
-            'village'        => $village,
-            'district'       => $district,
-            'regency'        => $regency,
+            'village_id'     => $resolved['village_id'],
+            'village'        => $resolved['village'],
+            'district'       => $resolved['district'],
+            'regency'        => $resolved['regency'],
             'postal_code'    => $student->postal_code ?: null,
             'last_education' => $student->last_education ?: null,
         ];

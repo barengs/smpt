@@ -155,26 +155,8 @@ class StudentController extends Controller
                 ->first();
             $student->current_room = $currentRoom;
 
-            // Attach village, district, and regency/city names from indonesia_* tables
-            if ($student->village_id && Schema::hasTable('indonesia_villages')) {
-                $region = DB::table('indonesia_villages as v')
-                    ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
-                    ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
-                    ->where('v.id', $student->village_id)
-                    ->orWhere('v.code', $student->village_id)
-                    ->select([
-                        'v.name as village_name',
-                        'd.name as district_name',
-                        'c.name as regency_name',
-                    ])
-                    ->first();
-
-                if ($region) {
-                    $student->village = $student->village ?: $region->village_name;
-                    $student->district = $student->district ?: $region->district_name;
-                    $student->regency = $region->regency_name;
-                }
-            }
+            // Attach village, district, and regency/city names with consistency validation
+            \App\Services\RegionResolverService::attachToModel($student);
 
             // Attach current class
             $currentClass = null;
@@ -262,19 +244,21 @@ class StudentController extends Controller
                 ], 422);
             }
 
-            // Handle village_id resolution from code
+            // Validate/repair village_id against village/district text and NIK
             $data = $request->except('photo');
-            if ($request->filled('village_id')) {
-                $village = DB::table('indonesia_villages')
-                    ->where('id', $request->village_id)
-                    ->orWhere('code', $request->village_id)
-                    ->first();
-                if ($village) {
-                    // Resolve to proper ID if found in the reference table
-                    $data['village_id'] = $village->id;
-                }
-                // If not found, keep the raw value so existing data can still be saved
-            }
+            $rawVillageId = $request->has('village_id')
+                ? ($request->filled('village_id') ? (string) $request->input('village_id') : null)
+                : ($student->village_id !== null ? (string) $student->village_id : null);
+            $villageText = $request->has('village') ? $request->input('village') : $student->village;
+            $districtText = $request->has('district') ? $request->input('district') : $student->district;
+            $nikText = $request->has('nik') ? $request->input('nik') : $student->nik;
+
+            $data['village_id'] = \App\Services\RegionResolverService::resolveVillageIdForSave(
+                $rawVillageId,
+                $villageText,
+                $districtText,
+                $nikText
+            );
 
             // Handle photo upload with Intervention Image
             $photoPath = $student->photo; // Keep existing photo by default
