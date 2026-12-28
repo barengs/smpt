@@ -173,7 +173,8 @@ class ParentController extends Controller
                 ->with(['parent.education', 'parent.occupation', 'roles'])
                 ->firstOrFail();
 
-            $students = Student::where('parent_id', $parent->parent->nik)->get();
+            $this->attachRegionNames(collect([$parent->parent]));
+            $students = $this->fetchEnrichedStudentsForParent($parent->parent);
 
             $parent->students = $students;
 
@@ -400,40 +401,23 @@ class ParentController extends Controller
     public function getByNik($nik)
     {
         try {
-            $parent = ParentProfile::with([
-                'student.program',
-                'student.hostel',
-                'student.activeStudentCard',
-            ])->where('nik', $nik)->first();
+            $parent = ParentProfile::where('nik', $nik)->first();
 
-            if ($parent && $parent->student->isNotEmpty()) {
-                $studentIds = $parent->student->pluck('id')->all();
+            if ($parent) {
+                $this->attachRegionNames(collect([$parent]));
+                $students = $this->fetchEnrichedStudentsForParent($parent);
 
-                // Batch query kamar aktif per santri
-                $currentRoomsMap = DB::table('student_room_assignments as sra')
-                    ->join('rooms as r', 'r.id', '=', 'sra.room_id')
-                    ->join('hostels as h', 'h.id', '=', 'r.hostel_id')
-                    ->whereIn('sra.student_id', $studentIds)
-                    ->where('sra.is_active', true)
-                    ->select([
-                        'sra.student_id',
-                        'sra.id as assignment_id',
-                        'r.id as room_id',
-                        'r.name as room_name',
-                        'h.id as hostel_id',
-                        'h.name as hostel_name',
-                    ])
-                    ->get()
-                    ->keyBy('student_id');
+                if ($students->isNotEmpty()) {
+                    // Batch query kelas aktif santri dari Tarbiyah berdasarkan NIS
+                    $nisList = $students->pluck('nis')->filter()->values()->toArray();
+                    $currentClassesMap = \App\Services\TarbiyahSyncService::fetchCurrentClasses($nisList);
 
-                // Batch query kelas aktif santri dari Tarbiyah berdasarkan NIS
-                $nisList = $parent->student->pluck('nis')->filter()->values()->toArray();
-                $currentClassesMap = \App\Services\TarbiyahSyncService::fetchCurrentClasses($nisList);
+                    $students->each(function ($student) use ($currentClassesMap) {
+                        $student->current_class = $student->nis ? ($currentClassesMap[$student->nis] ?? null) : null;
+                    });
+                }
 
-                $parent->student->each(function ($student) use ($currentRoomsMap, $currentClassesMap) {
-                    $student->current_room = $currentRoomsMap->get($student->id);
-                    $student->current_class = $student->nis ? ($currentClassesMap[$student->nis] ?? null) : null;
-                });
+                $parent->setRelation('student', $students);
             }
 
             return response()->json([
@@ -442,6 +426,136 @@ class ParentController extends Controller
             ], 200);
         } catch (\Throwable $th) {
             return response()->json('An error occurred: ' . $th->getMessage(), 500);
+        }
+    }
+
+    /**
+     * Fetch all students linked to a parent (by parent_id/NIK or valid 16-digit KK)
+     * enriched with hostel, active room assignment, and region names.
+     */
+    protected function fetchEnrichedStudentsForParent(ParentProfile $parentProfile)
+    {
+        $nik = trim((string) $parentProfile->nik);
+        $kk = trim((string) $parentProfile->kk);
+        $hasValidKk = (bool) preg_match('/^[1-9]\d{15}$/', $kk);
+
+        if ($nik === '' && ! $hasValidKk) {
+            return collect();
+        }
+
+        $query = Student::with(['program', 'hostel', 'activeStudentCard']);
+
+        $query->where(function ($q) use ($nik, $kk, $hasValidKk) {
+            if ($nik !== '') {
+                $q->where('parent_id', $nik);
+                if ($hasValidKk) {
+                    $q->orWhere('kk', $kk);
+                }
+            } else {
+                $q->where('kk', $kk);
+            }
+        });
+
+        $students = $query
+            ->orderBy('first_name', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        if ($students->isEmpty()) {
+            return $students;
+        }
+
+        $studentIds = $students->pluck('id')->filter()->values()->all();
+
+        // Batch query kamar aktif per santri
+        $currentRoomsMap = collect();
+        if (! empty($studentIds) && Schema::hasTable('student_room_assignments') && Schema::hasTable('rooms') && Schema::hasTable('hostels')) {
+            $currentRoomsMap = DB::table('student_room_assignments as sra')
+                ->join('rooms as r', 'r.id', '=', 'sra.room_id')
+                ->join('hostels as h', 'h.id', '=', 'r.hostel_id')
+                ->whereIn('sra.student_id', $studentIds)
+                ->where('sra.is_active', true)
+                ->select([
+                    'sra.student_id',
+                    'sra.id as assignment_id',
+                    'r.id as room_id',
+                    'r.name as room_name',
+                    'h.id as hostel_id',
+                    'h.name as hostel_name',
+                ])
+                ->get()
+                ->keyBy('student_id');
+        }
+
+        $students->each(function ($student) use ($currentRoomsMap) {
+            $student->current_room = $currentRoomsMap->get($student->id);
+        });
+
+        $this->attachRegionNames($students);
+
+        return $students;
+    }
+
+    /**
+     * Batch-attach village, district, and regency names from indonesia_* tables.
+     */
+    protected function attachRegionNames($items): void
+    {
+        if (! Schema::hasTable('indonesia_villages') || ! Schema::hasTable('indonesia_districts') || ! Schema::hasTable('indonesia_cities')) {
+            return;
+        }
+
+        $villageIds = collect($items)
+            ->filter()
+            ->pluck('village_id')
+            ->filter(fn ($v) => $v !== null && trim((string) $v) !== '')
+            ->map(fn ($v) => trim((string) $v))
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($villageIds)) {
+            return;
+        }
+
+        $regions = DB::table('indonesia_villages as v')
+            ->leftJoin('indonesia_districts as d', 'd.code', '=', 'v.district_code')
+            ->leftJoin('indonesia_cities as c', 'c.code', '=', 'd.city_code')
+            ->where(function ($q) use ($villageIds) {
+                $q->whereIn('v.id', $villageIds)
+                  ->orWhereIn('v.code', $villageIds);
+            })
+            ->select([
+                'v.id as village_id',
+                'v.code as village_code',
+                'v.name as village_name',
+                'd.name as district_name',
+                'c.name as regency_name',
+            ])
+            ->get();
+
+        $regionMap = [];
+        foreach ($regions as $region) {
+            if ($region->village_id !== null) {
+                $regionMap[(string) $region->village_id] = $region;
+            }
+            if ($region->village_code !== null) {
+                $regionMap[(string) $region->village_code] = $region;
+            }
+        }
+
+        foreach ($items as $item) {
+            if (! $item || empty($item->village_id)) {
+                continue;
+            }
+            $region = $regionMap[trim((string) $item->village_id)] ?? null;
+            if (! $region) {
+                continue;
+            }
+
+            $item->village = ($item->village ?? null) ?: $region->village_name;
+            $item->district = ($item->district ?? null) ?: $region->district_name;
+            $item->regency = ($item->regency ?? null) ?: $region->regency_name;
         }
     }
 
